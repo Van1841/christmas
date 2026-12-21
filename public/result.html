@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>your strip · gift booth</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Yellowtail&display=swap" rel="stylesheet">
+<style>
+  body{margin:0;min-height:100vh;background:#fbf3e8 repeating-linear-gradient(0deg,rgba(200,40,58,.07) 0 14px,transparent 14px 28px),repeating-linear-gradient(90deg,rgba(200,40,58,.07) 0 14px,transparent 14px 28px);font-family:Fraunces,serif;color:#5a1f2b;display:flex;flex-direction:column;align-items:center;padding:28px 16px 50px;box-sizing:border-box}
+  h1{font-family:Yellowtail,cursive;font-weight:400;font-size:54px;color:#c8283a;margin:0;text-shadow:3px 3px 0 #f4cfd2;text-align:center}
+  .note{background:#fffaf2;padding:12px 18px;box-shadow:0 8px 20px #5a1f2b22;transform:rotate(-1deg);margin:14px 0 22px;max-width:420px;text-align:center;font-style:italic;line-height:1.4}
+  .note b{color:#c8283a;font-style:normal}
+  img{max-width:min(94vw,560px);width:100%;box-shadow:0 14px 34px #5a1f2b40;background:#fff}
+  a.btn{margin-top:22px;font:600 15px Fraunces,serif;letter-spacing:.06em;text-transform:uppercase;background:#c8283a;color:#fff;padding:12px 26px;text-decoration:none;clip-path:polygon(0 8%,3% 0,97% 4%,100% 0,100% 92%,97% 100%,3% 96%,0 100%)}
+  a.home{margin-top:14px;color:#7a3a45;font-size:14px}
+</style></head><body>
+<h1 id="h">your strip</h1>
+<div class="note" id="note">loading…</div>
+<img id="im" alt="your photobooth strip" hidden>
+<a id="dl" class="btn" hidden download="gift-strip.jpg">save it</a>
+<a class="home" href="/">open another gift</a>
+<script>
+const id = location.pathname.split('/').pop();
+let timer;
+async function load(){
+  const r = await fetch('/api/strip/'+id); if(!r.ok){note.textContent='hmm, this strip does not exist 🙈';return}
+  const s = await r.json(), ready = s.status==='ready' || s.status==='solo';
+  const src = '/img/'+id+(s.status==='ready'?'_together':'')+'.jpg?t='+Date.now();
+  im.src = src; im.hidden = false; dl.href = src; dl.hidden = false;
+  if(s.status==='pending'){ h.textContent='almost together'; note.innerHTML = 'princess <b>van</b> is matching your pics asap 🎀 <b>save this link</b> and check back, they\u2019ll show up right here, lol'; clearTimeout(timer); timer=setTimeout(load,20000); }
+  else if(s.status==='ready'){ h.textContent='together!'; note.innerHTML = 'your poses, matched by <b>van</b> ✨'; }
+  else { h.textContent='your strip'; note.innerHTML = 'you\u2019re the <b>gift</b> 🎁'; }
+}
+load();
+</script></body></html>

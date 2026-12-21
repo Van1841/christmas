@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#fbf3e8">
+<title>unwrap me · gift booth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400;1,9..144,600&family=Yellowtail&family=Caveat:wght@600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<button id="musicBtn" aria-label="music">&#9834;</button>
+<div id="note" class="hidden"></div>
+<div id="bar" class="hidden"><i id="barfill"></i><span id="barlabel"></span></div>
+
+<!-- intro -->
+<div id="intro" class="overlay">
+  <div class="paper">
+    <i class="tape t1"></i><i class="tape t2"></i>
+    <div class="kicker">a little something for</div>
+    <h1>you</h1>
+    <p id="introMsg">waking up the camera&hellip;</p>
+    <button id="startBtn" class="tapebtn hidden">open camera</button>
+    <small>your live camera never leaves your device. photos you take in the booth are saved to the gift wall, where the host can see them.</small>
+  </div>
+</div>
+
+<!-- what next? popup -->
+<div id="choose" class="hidden">
+  <div class="cbox">
+    <i class="tape t1"></i><i class="tape t2"></i>
+    <div class="ck">so, what&rsquo;s next?</div>
+    <button class="copt" id="chSolo"><span class="ce">&#128247;</span><b>photobooth</b><small>dress up, pick a filter, get a 4-pic strip</small></button>
+    <button class="copt van" id="chVan"><span class="ce">&#128140;</span><b>with van</b><small>take 3 pics, princess van matches your poses later</small></button>
+    <button class="clink" id="chAgain">or wrap me up again</button>
+  </div>
+</div>
+
+<!-- reveal -->
+<div id="reveal" class="hidden">
+  <div class="tada">ta-da!</div>
+  <div class="label"><span id="rsmall"></span><b id="rbig"></b></div>
+  <div id="rcomp"></div>
+</div>
+<div id="tapes" class="hidden"></div>
+
+<!-- sticker + filter panel -->
+<aside id="studio" class="hidden">
+  <i class="hanger"></i>
+  <div class="phead"><span id="ptitle">puffy stickers</span><button id="closeStudio" aria-label="close">&times;</button></div>
+  <div class="ptabs"><button data-tab="stickers" class="on">stickers</button><button data-tab="filters">filters</button></div>
+  <div id="tray"></div>
+  <div id="filters" class="hidden"></div>
+  <p class="shint" id="shint">drag a sticker onto your face and it sticks. tap one to drop it in its usual spot. <b>hand:</b> pinch index + thumb to pick, spread apart to zoom in, close to shrink, open wide to let go.</p>
+  <div class="modes"><button id="modeSolo" class="on">solo<small>4 pics</small></button><button id="modeVan">with van<small>3 pics</small></button></div>
+  <button id="startBooth" class="tapebtn big">start booth</button>
+</aside>
+<div id="ctrl" class="hidden">
+  <button data-a="smaller">&minus;</button><button data-a="bigger">+</button><button data-a="rotl">&#10226;</button><button data-a="rotr">&#10227;</button><button data-a="flip">&#8646;</button><button data-a="del">&#10005;</button>
+</div>
+
+<!-- booth -->
+<div id="film" class="hidden"></div>
+<div id="poseText" class="hidden"></div>
+<div id="countdown" class="hidden"></div>
+<div id="flash"></div>
+<div id="toast"></div>
+
+<!-- strip -->
+<div id="stripModal" class="overlay hidden">
+  <div class="smodal">
+    <div class="printer"><div class="slot"></div><div class="led"></div></div>
+    <div class="stripwrap"><img id="stripImg" alt="your photobooth strip"></div>
+    <div id="after" class="hidden">
+      <div id="saved" class="savedline"></div>
+      <div id="vanBox" class="paper small hidden"><i class="tape t1"></i>
+        <b>save this link &#128140;</b>
+        <p>princess <em>van</em> will match your pics asap, and they&rsquo;ll show up right here for you, lol. keep this link and peek back later!</p>
+        <input id="vanLink" readonly><button id="copyLink" class="tapebtn s">copy link</button>
+      </div>
+      <input id="nameIn" maxlength="24" placeholder="sign your strip (optional)" autocomplete="off">
+      <div class="pbtns">
+        <a id="dl" class="tapebtn" download="my-gift-strip.jpg">save</a>
+        <button id="retake" class="tapebtn alt">more photos</button>
+        <button id="again2" class="tapebtn alt">open another</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

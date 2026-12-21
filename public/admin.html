@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>giftbooth · everyone who tried it</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Yellowtail&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Fraunces,serif;background:#fbf3e8;color:#5a1f2b;padding:24px}
+  h1{font-family:Yellowtail,cursive;font-weight:400;font-size:46px;margin:0;color:#c8283a}
+  .stats{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 24px}
+  .stat{background:#fffaf2;padding:12px 20px;box-shadow:0 6px 16px #5a1f2b1c}.stat b{font-size:28px;display:block}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px}
+  .card{background:#fffaf2;padding:12px;box-shadow:0 8px 20px #5a1f2b1c;text-align:center;position:relative}
+  .card img{width:100%;display:block;cursor:zoom-in}
+  .card small{display:block;opacity:.7;margin-top:2px}
+  .badge{position:absolute;top:-8px;left:-8px;background:#c8283a;color:#fff;font-size:12px;padding:4px 10px;transform:rotate(-6deg)}
+  .badge.ok{background:#2f6b4f}
+  button,a.b{margin:8px 3px 0;font:inherit;font-size:13px;border:0;background:#f4cfd2;color:#8f1424;padding:5px 12px;cursor:pointer;text-decoration:none;display:inline-block}
+  button.pri{background:#c8283a;color:#fff}
+  dialog{border:0;padding:16px;max-height:94vh;max-width:96vw;background:#fffaf2}dialog::backdrop{background:#0008}
+  .rows{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0;align-items:start}
+  .rows img{width:100%;display:block}
+  .ph{aspect-ratio:5/4;border:2px dashed #c8283a;display:grid;place-items:center;font-size:13px;cursor:pointer;background:#fff;position:relative;overflow:hidden;text-align:center;padding:4px}
+  .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .pose{font-style:italic;font-size:13px;margin:2px 0 8px}
+  select{font:inherit;padding:4px}
+.ths{display:grid;grid-template-columns:1fr 1fr;gap:4px}.ths .th{width:100%;aspect-ratio:5/4;object-fit:cover;border-radius:4px;cursor:pointer}
+.cam{margin:10px 0}.vwrap{position:relative;max-width:420px}#cam{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}#camv{width:100%;aspect-ratio:5/4;background:#2a1a1a;border-radius:10px;display:block;transition:filter .1s}#camv.fl{filter:brightness(4)}#cnt{position:absolute;inset:0;display:grid;place-items:center;font:90px Yellowtail,cursive;color:#fff;text-shadow:0 3px 14px #000a;pointer-events:none}#cnt::after{content:attr(data-t);position:absolute;bottom:10px;font:italic 15px serif}label.up{cursor:pointer;font-size:12px}
+</style></head><body>
+<h1>everyone who tried it</h1>
+<div class="stats" id="stats"></div>
+<div class="grid" id="grid"></div>
+<dialog id="big"><img id="bigimg" style="max-height:86vh;max-width:90vw"></dialog>
+<dialog id="van"><div id="vanbody"></div></dialog>
+<script type="module">
+import { buildStrip, FW, FH } from '/strip.js';
+import { applyFilter, FILTERS } from '/filters.js';
+const $ = id => document.getElementById(id), key = new URLSearchParams(location.search).get('key') || '', K = encodeURIComponent(key);
+const fmt = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+let data;
+async function load() {
+  const r = await fetch('/api/admin?key=' + K); if (!r.ok) { document.body.innerHTML = '<h1>wrong key</h1>'; return; }
+  data = await r.json();
+  const pending = data.strips.filter(s => s.status === 'pending').length;
+  $('stats').innerHTML = `<div class="stat"><b>${data.visits}</b>opened the gift</div><div class="stat"><b>${data.finished}</b>finished a strip</div><div class="stat"><b>${data.strips.length}</b>strips saved</div><div class="stat"><b>${pending}</b>waiting for van</div><div class="stat"><b>${data.strips.filter(s => s.status === 'shooting').length}</b>in the booth</div>`;
+  $('grid').innerHTML = data.strips.map(s => {
+    if (s.status === 'shooting') { // live: photos appear here the moment they are clicked
+      const live = Date.now() - (s.lastShot || s.at) < 150000, n = s.nFrames || 0;
+      const th = Array.from({ length: n }, (_, i) => `<img class="th" src="/img/${s.id}_f${i}.jpg" data-big="/img/${s.id}_f${i}.jpg">`).join('');
+      return `<div class="card"><span class="badge${live ? '' : ' ok'}">${live ? '\u25cf shooting now' : 'left midway'}</span><div class="ths">${th}</div><b>${(s.poses || []).filter(Boolean).slice(-1)[0] || ''}</b><small>${n} photo${n === 1 ? '' : 's'} \u00b7 ${fmt(s.lastShot || s.at)} \u00b7 ${s.device}</small><button data-del="${s.id}">delete</button></div>`;
+    }
+    const src = `/img/${s.id}${s.status === 'ready' ? '_together' : ''}.jpg`;
+    return `<div class="card">${s.status === 'pending' ? '<span class="badge">waiting for van</span>' : s.status === 'ready' ? '<span class="badge ok">together</span>' : ''}
+    <img src="${src}?t=${s.readyAt || s.at}" data-big="${src}"><b>${s.name.replace(/</g, '')}</b><small>${fmt(s.at)} \u00b7 ${s.device}</small>
+    <a class="b" href="${src}" download="giftbooth-${s.id.slice(0, 6)}.jpg">save</a>
+    ${s.withVan ? `<button class="pri" data-van="${s.id}">${s.status === 'ready' ? 'redo' : 'match poses'}</button><a class="b" href="/s/${s.id}" target="_blank">user link</a>` : ''}
+    <button data-del="${s.id}">delete</button></div>`;
+  }).join('') || '<p>nobody yet. share the link 💌</p>';
+}
+// live view: refresh every 4s (not while a dialog is open, so uploads/matching are never interrupted)
+setInterval(() => { if (!document.querySelector('dialog[open]') && !document.hidden) load(); }, 4000);
+$('grid').onclick = async e => {
+  if (e.target.dataset.big) { $('bigimg').src = e.target.dataset.big; $('big').showModal(); }
+  if (e.target.dataset.del && confirm('delete this strip?')) { await fetch('/api/admin?key=' + K + '&id=' + e.target.dataset.del, { method: 'DELETE' }); load(); }
+  if (e.target.dataset.van) openVan(data.strips.find(s => s.id === e.target.dataset.van));
+};
+$('big').onclick = () => $('big').close();
+
+// ── "with van": upload your matching photos, build a you + van strip ──
+const fileURL = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+const loadIm = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+async function normalise(src, filter) { // crop to 5:4 like the booth, then give it the same filter
+  const im = await loadIm(src), c = document.createElement('canvas'); c.width = FW * 1.5; c.height = FH * 1.5; const g = c.getContext('2d');
+  const s = Math.max(c.width / im.width, c.height / im.height); g.drawImage(im, (c.width - im.width * s) / 2, (c.height - im.height * s) / 2, im.width * s, im.height * s);
+  applyFilter(g, c.width, c.height, filter, true); return c.toDataURL('image/jpeg', .9);
+}
+function openVan(s) {
+  const n = s.nFrames || 3, mine = Array.from({ length: n }, (_, i) => `/img/${s.id}_f${i}.jpg`), picked = Array(n).fill(null);
+  $('vanbody').innerHTML = `<h2 style="font-family:Yellowtail;font-weight:400;font-size:34px;margin:0;color:#c8283a">match ${s.name.replace(/</g, '')}\u2019s poses</h2>
+   <div>filter on your photos: <select id="vf">${FILTERS.map(f => `<option value="${f.id}" ${f.id === (s.filter || 'booth') ? 'selected' : ''}>${f.label}</option>`).join('')}</select></div>
+   <div class="cam"><div class="vwrap"><video id="cam" playsinline muted></video><canvas id="camv" width="560" height="448"></canvas><div id="cnt"></div></div>
+     <div><button class="pri" id="camOn">open my camera</button> <button id="camAll" disabled>shoot all poses (3-2-1)</button> <small>or click a pose below to take just that one</small></div></div>
+   <div class="rows">${mine.map((m, i) => `<div><img src="${m}"><div class="pose">${(s.poses[i] || '').replace(/</g, '')}</div></div><div><div class="ph" data-i="${i}"><span>no photo yet</span></div><button data-snap="${i}" disabled>\ud83d\udcf8 click pose ${i + 1}</button> <label class="b up">upload instead<input type="file" accept="image/*" hidden data-i="${i}"></label></div>`).join('')}</div>
+   <button class="pri" id="mk" disabled>make together strip</button> <button id="cl">close</button> <span id="msg"></span>`;
+  const upd = () => { $('mk').disabled = picked.some(p => !p); };
+  const showPic = async i => { const lab = document.querySelector(`.ph[data-i="${i}"]`); lab.querySelector('img')?.remove(); lab.querySelector('span').style.display = 'none'; const im = new Image(); im.src = await normalise(picked[i], $('vf').value); lab.appendChild(im); }; // thumbnails show the chosen filter
+  const setPic = (i, url) => { picked[i] = url; showPic(i); upd(); };
+  $('vf').onchange = () => picked.forEach((p, i) => p && showPic(i));
+  // webcam: same look as the booth (mirrored, 5:4, filter applied when the strip is made)
+  let stream = null; const cam = $('cam'), cnt = $('cnt'), snapBtns = () => [...document.querySelectorAll('[data-snap]')];
+  const stopCam = () => { cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); stream = null; };
+  const grab = () => { const c = document.createElement('canvas'); c.width = 800; c.height = 640; const g = c.getContext('2d'), vw = cam.videoWidth, vh = cam.videoHeight, k = Math.max(800 / vw, 640 / vh);
+    g.translate(800, 0); g.scale(-1, 1); g.drawImage(cam, (800 - vw * k) / 2, (640 - vh * k) / 2, vw * k, vh * k); return c.toDataURL('image/jpeg', .92); };
+  const flash = () => { $('camv').classList.add('fl'); setTimeout(() => $('camv').classList.remove('fl'), 160); };
+  // live preview WITH the chosen filter, so you see what the strip will look like
+  const pv = $('camv'), pg = pv.getContext('2d'); let raf = 0;
+  const drawPreview = () => { if (!stream) return; raf = requestAnimationFrame(drawPreview); const vw = cam.videoWidth, vh = cam.videoHeight; if (!vw) return; const W = pv.width, H = pv.height, k = Math.max(W / vw, H / vh);
+    pg.save(); pg.translate(W, 0); pg.scale(-1, 1); pg.drawImage(cam, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k); pg.restore(); applyFilter(pg, W, H, $('vf').value, false); };
+  const countdown = async txt => { for (let n = 3; n > 0; n--) { cnt.textContent = n; cnt.dataset.t = txt || ''; await new Promise(r => setTimeout(r, 900)); } cnt.textContent = ''; cnt.dataset.t = ''; flash(); };
+  $('camOn').onclick = async () => {
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false }); cam.srcObject = stream; await cam.play(); drawPreview(); $('camOn').style.display = 'none'; $('camAll').disabled = false; snapBtns().forEach(b => b.disabled = false); }
+    catch { $('msg').textContent = 'camera not allowed (needs https or localhost) \u2014 use "upload instead"'; }
+  };
+  let busy = false;
+  const shoot = async i => { if (busy) return; busy = true; await countdown(s.poses[i]); if (!cam.videoWidth) $('msg').textContent = 'camera has no picture yet \u2014 wait a second and try again'; else setPic(i, grab()); busy = false; };
+  document.querySelectorAll('[data-snap]').forEach(b => b.onclick = () => shoot(+b.dataset.snap));
+  $('camAll').onclick = async () => { for (let i = 0; i < n; i++) { $('msg').textContent = `pose ${i + 1}: ${s.poses[i] || ''}`; await shoot(i); await new Promise(r => setTimeout(r, 700)); } $('msg').textContent = 'all shot! happy? hit "make together strip" (or retake any pose)'; };
+  $('van').onclose = stopCam;
+  $('vanbody').onchange = async e => {
+    if (!e.target.dataset.i) return; const i = +e.target.dataset.i, f = e.target.files[0]; if (!f) return;
+    setPic(i, await fileURL(f));
+  };
+  $('cl').onclick = () => $('van').close();
+  $('mk').onclick = async () => {
+    $('msg').textContent = 'building\u2026'; const fl = $('vf').value;
+    const vanFrames = await Promise.all(picked.map(p => normalise(p, fl)));
+    const image = await buildStrip({ frames: mine, vanFrames, poses: s.poses, theme: s.theme || 'film', withVan: true });
+    const r = await fetch(`/api/admin/together?key=${K}&id=${s.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, vanFrames }) });
+    $('msg').textContent = r.ok ? 'done! the user link now shows the together strip \u2728' : 'failed'; if (r.ok) { load(); setTimeout(() => $('van').close(), 1200); }
+  };
+  $('van').showModal();
+}
+load();
+</script></body></html>
