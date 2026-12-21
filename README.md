@@ -8,5 +8,3 @@ node server.js        # no dependencies, Node 18+
 ```
 open http://localhost:3000 (camera needs `localhost` or https; for a phone use e.g. `cloudflared tunnel --url http://localhost:3000`).
 
-## admin
-`/admin` — asks for the admin password (default `pooping`, set your own with the `ADMIN_KEY` env var). See everyone who tried it, photos live as they are shot, and match poses for the "with van" strips (camera or upload). The password is sent in a header, never in the URL.
