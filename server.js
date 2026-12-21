@@ -29,7 +29,17 @@ function body(req, limit = 30e6) {
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const device = ua => /iPhone|iPad|Android|Mobile/i.test(ua || '') ? 'phone' : 'desktop';
 const clean = s => String(s || '').replace(/[<>]/g, '').trim().slice(0, 40);
-const isAdmin = u => u.searchParams.get('key') === ADMIN_KEY;
+// admin password travels in a header (never in the URL), compared in constant time, with a small brute-force limiter
+const fails = new Map();
+const isAdmin = req => {
+  const ip = req.socket.remoteAddress, f = fails.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - f.t > 60000) { f.n = 0; f.t = Date.now(); }
+  if (f.n >= 8) return false;
+  const a = Buffer.from(String(req.headers['x-admin-key'] || '')), b = Buffer.from(ADMIN_KEY);
+  const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!ok) { f.n++; fails.set(ip, f); }
+  return ok;
+};
 const safeId = s => String(s || '').replace(/[^a-f0-9-]/g, '');
 const jpeg = s => { const m = /^data:image\/jpeg;base64,(.+)$/.exec(s || ''); return m ? Buffer.from(m[1], 'base64') : null; };
 const pub = s => ({ id: s.id, name: s.name, withVan: s.withVan, status: s.status, poses: s.poses, at: s.at, nFrames: s.nFrames });
@@ -76,7 +86,7 @@ const server = http.createServer(async (req, res) => {
       const s = db.strips.find(x => x.id === m[1]); return s ? json(res, 200, pub(s)) : json(res, 404, { error: 'nope' });
     }
     if (u.pathname === '/api/admin') {
-      if (!isAdmin(u)) return json(res, 401, { error: 'no' });
+      if (!isAdmin(req)) return json(res, 401, { error: 'no' });
       if (req.method === 'DELETE') {
         const id = safeId(u.searchParams.get('id')); db.strips = db.strips.filter(s => s.id !== id); save();
         for (const f of fs.readdirSync(IMG)) if (f.startsWith(id)) try { fs.unlinkSync(path.join(IMG, f)); } catch { }
@@ -86,7 +96,7 @@ const server = http.createServer(async (req, res) => {
     }
     // admin finishes a "with van" strip: body {image: together-strip jpeg, vanFrames:[jpeg...]}
     if (req.method === 'POST' && u.pathname === '/api/admin/together') {
-      if (!isAdmin(u)) return json(res, 401, { error: 'no' });
+      if (!isAdmin(req)) return json(res, 401, { error: 'no' });
       const id = safeId(u.searchParams.get('id')), s = db.strips.find(x => x.id === id); if (!s) return json(res, 404, { error: 'nope' });
       const b = JSON.parse(await body(req)), img = jpeg(b.image); if (!img) return json(res, 400, { error: 'bad image' });
       fs.writeFileSync(path.join(IMG, id + '_together.jpg'), img);
@@ -109,5 +119,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`\n\ud83c\udf81 giftbooth running \u2192 http://localhost:${PORT}`);
-  console.log(`   admin gallery    \u2192 http://localhost:${PORT}/admin?key=${ADMIN_KEY}\n`);
+  console.log(`   admin gallery    \u2192 http://localhost:${PORT}/admin  (password asked on the page)\n`);
 });

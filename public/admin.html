@@ -34,11 +34,20 @@
 <script type="module">
 import { buildStrip, FW, FH } from '/strip.js';
 import { applyFilter, FILTERS } from '/filters.js';
-const $ = id => document.getElementById(id), key = new URLSearchParams(location.search).get('key') || '', K = encodeURIComponent(key);
+const $ = id => document.getElementById(id), key0 = () => sessionStorage.getItem('gbkey') || '';
+// the password is sent in a header, never in the URL
+const api = (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-admin-key': key0() } });
+function askLogin(msg) {
+  $('grid').innerHTML = ''; $('stats').innerHTML = '';
+  let l = $('login'); if (!l) { l = document.createElement('form'); l.id = 'login'; l.style.cssText = 'max-width:320px;margin:40px auto;text-align:center;display:grid;gap:10px'; l.innerHTML = '<b style="font:400 30px Yellowtail,cursive;color:#c8283a">admin password</b><input id="pw" type="password" autocomplete="current-password" placeholder="password" style="font:16px Fraunces,serif;padding:10px;border:1px dashed #c8283a"><button class="pri">let me in</button><small id="lerr" style="color:#c8283a"></small>'; document.body.prepend(l);
+    l.onsubmit = async e => { e.preventDefault(); sessionStorage.setItem('gbkey', $('pw').value); load(); }; }
+  $('lerr').textContent = msg || ''; $('pw').focus();
+}
 const fmt = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 let data;
 async function load() {
-  const r = await fetch('/api/admin?key=' + K); if (!r.ok) { document.body.innerHTML = '<h1>wrong key</h1>'; return; }
+  const had = !!key0(), r = await api('/api/admin'); if (!r.ok) { sessionStorage.removeItem('gbkey'); return askLogin(had ? 'wrong password (or too many tries, wait a minute)' : ''); }
+  $('login')?.remove();
   data = await r.json();
   const pending = data.strips.filter(s => s.status === 'pending').length;
   $('stats').innerHTML = `<div class="stat"><b>${data.visits}</b>opened the gift</div><div class="stat"><b>${data.finished}</b>finished a strip</div><div class="stat"><b>${data.strips.length}</b>strips saved</div><div class="stat"><b>${pending}</b>waiting for van</div><div class="stat"><b>${data.strips.filter(s => s.status === 'shooting').length}</b>in the booth</div>`;
@@ -57,10 +66,10 @@ async function load() {
   }).join('') || '<p>nobody yet. share the link 💌</p>';
 }
 // live view: refresh every 4s (not while a dialog is open, so uploads/matching are never interrupted)
-setInterval(() => { if (!document.querySelector('dialog[open]') && !document.hidden) load(); }, 4000);
+setInterval(() => { if (key0() && !document.querySelector('dialog[open]') && !document.hidden) load(); }, 4000);
 $('grid').onclick = async e => {
   if (e.target.dataset.big) { $('bigimg').src = e.target.dataset.big; $('big').showModal(); }
-  if (e.target.dataset.del && confirm('delete this strip?')) { await fetch('/api/admin?key=' + K + '&id=' + e.target.dataset.del, { method: 'DELETE' }); load(); }
+  if (e.target.dataset.del && confirm('delete this strip?')) { await api('/api/admin?id=' + e.target.dataset.del, { method: 'DELETE' }); load(); }
   if (e.target.dataset.van) openVan(data.strips.find(s => s.id === e.target.dataset.van));
 };
 $('big').onclick = () => $('big').close();
@@ -114,10 +123,10 @@ function openVan(s) {
     $('msg').textContent = 'building\u2026'; const fl = $('vf').value;
     const vanFrames = await Promise.all(picked.map(p => normalise(p, fl)));
     const image = await buildStrip({ frames: mine, vanFrames, poses: s.poses, theme: s.theme || 'film', withVan: true });
-    const r = await fetch(`/api/admin/together?key=${K}&id=${s.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, vanFrames }) });
+    const r = await api(`/api/admin/together?id=${s.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, vanFrames }) });
     $('msg').textContent = r.ok ? 'done! the user link now shows the together strip \u2728' : 'failed'; if (r.ok) { load(); setTimeout(() => $('van').close(), 1200); }
   };
   $('van').showModal();
 }
-load();
+key0() ? load() : askLogin();
 </script></body></html>
