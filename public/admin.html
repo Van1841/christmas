@@ -123,8 +123,9 @@ function openVan(s) {
     $('msg').textContent = 'building\u2026'; const fl = $('vf').value;
     const vanFrames = await Promise.all(picked.map(p => normalise(p, fl)));
     const image = await buildStrip({ frames: mine, vanFrames, poses: s.poses, theme: s.theme || 'film', withVan: true });
-    const r = await api(`/api/admin/together?id=${s.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, vanFrames }) });
-    $('msg').textContent = r.ok ? 'done! the user link now shows the together strip \u2728' : 'failed'; if (r.ok) { load(); setTimeout(() => $('van').close(), 1200); }
+    const r = await api(`/api/admin/together?id=${s.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image }) }); // only the finished strip is sent (Vercel caps a request at ~4.5 MB)
+    let why = ''; if (!r.ok) { try { why = (await r.json()).error || ''; } catch { } if (r.status === 413) why = 'photos too big'; }
+    $('msg').textContent = r.ok ? 'done! the user link now shows the together strip \u2728' : `failed (${r.status}${why ? ': ' + why : ''})`; if (r.ok) { load(); setTimeout(() => $('van').close(), 1200); }
   };
   $('van').showModal();
 }

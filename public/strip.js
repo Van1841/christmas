@@ -68,5 +68,5 @@ export async function buildStrip(o) {
     g.fillStyle = '#c8283a'; heart(g, SW / 2 - 70, by + 88, 9); heart(g, SW / 2, by + 88, 12); heart(g, SW / 2 + 70, by + 88, 9);
     g.fillStyle = '#e0a63a'; for (let i = 0; i < 16; i++) star(g, 50 + Math.random() * (SW - 100), by - 40 + Math.random() * 150, 4 + Math.random() * 5);
   }
-  return c.toDataURL('image/jpeg', .9);
+  return c.toDataURL('image/jpeg', .85);
 }
