@@ -1,0 +1,12 @@
+{
+  "name": "giftbooth",
+  "version": "1.0.0",
+  "private": true,
+  "description": "unwrap me - a camera gift booth",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@upstash/redis": "^1.34.0",
+    "@vercel/blob": "^1.0.0"
+  }
+}
