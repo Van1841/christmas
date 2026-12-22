@@ -328,7 +328,7 @@ function runDetection() {
   const st = S.stage;
   const early = st === 'bow' || st === 'ribbons' || st === 'layers';
   const wantFace = st === 'studio' || st === 'reveal' || st === 'booth' || (early && S.tick % 2 === 0);
-  const wantHands = st === 'bow' || st === 'ribbons' || st === 'layers' || (st === 'studio' && S.panelOpen);
+  const wantHands = st === 'bow' || st === 'ribbons' || st === 'layers' || st === 'studio';
   try {
     if (wantFace && S.faceLm) {
       const r = S.faceLm.detectForVideo(vid, performance.now()), lm = r.faceLandmarks && r.faceLandmarks[0];
@@ -341,7 +341,7 @@ function runDetection() {
         S.face = n; S.lastFace = n; S.faceSeen = performance.now();
       } else if (performance.now() - S.faceSeen > 450) S.face = null;
     }
-    if (wantHands && S.handLm && (st !== 'studio' || S.tick % 2 === 0)) {
+    if (wantHands && S.handLm && (S.mobile ? S.tick % 2 === 1 : (st !== 'studio' || S.tick % 2 === 0))) {
       const r = S.handLm.detectForVideo(vid, performance.now());
       const hs = (r.landmarks || []).map(lm => {
         const pts = lm.map(p => toScr(p.x, p.y)); const palm = { x: (pts[0].x + pts[5].x + pts[9].x + pts[13].x + pts[17].x) / 5, y: (pts[0].y + pts[5].y + pts[9].y + pts[13].y + pts[17].y) / 5 };
@@ -358,12 +358,14 @@ function runDetection() {
 async function loadModels() {
   try {
     const fs = await FilesetResolver.forVisionTasks(WASM);
-    const mk = async (cls, path, opts) => {
-      for (const delegate of ['GPU', 'CPU']) { try { return await cls.createFromOptions(fs, { baseOptions: { modelAssetPath: path, delegate }, runningMode: 'VIDEO', ...opts }); } catch (e) { console.warn(delegate, e); } }
+    const mobile = matchMedia('(pointer: coarse)').matches; S.mobile = mobile;
+    const mk = async (cls, path, opts, cpuFirst) => {
+      for (const delegate of (cpuFirst ? ['CPU', 'GPU'] : ['GPU', 'CPU'])) { try { return await cls.createFromOptions(fs, { baseOptions: { modelAssetPath: path, delegate }, runningMode: 'VIDEO', ...opts }); } catch (e) { console.warn(delegate, e); } }
       return null;
     };
-    [S.faceLm, S.handLm] = await Promise.all([mk(FaceLandmarker, FACE_URL, { numFaces: 1, outputFaceBlendshapes: true }), mk(HandLandmarker, HAND_URL, { numHands: 2 })]);
+    [S.faceLm, S.handLm] = await Promise.all([mk(FaceLandmarker, FACE_URL, { numFaces: 1, outputFaceBlendshapes: true }), mk(HandLandmarker, HAND_URL, { numHands: 2, minHandDetectionConfidence: .3, minHandPresenceConfidence: .3, minTrackingConfidence: .3 }, mobile)]);
     S.modelsState = S.faceLm || S.handLm ? 'ready' : 'failed';
+    if (!S.handLm) toast('hand tracking could not start on this device, touch and blowing still work', 4200);
   } catch (e) { console.warn(e); S.modelsState = 'failed'; }
 }
 
@@ -435,17 +437,18 @@ function buildPointers() {
   S.prev = prev; S.pointers = list;
 }
 // pout + blow: a front of wind sweeps across the screen, tearing paper and popping bubbles as it goes
-function windFront(dt, blow) { S.wind = (S.wind + dt * (.12 + .22 * blow)) % 1; return S.wind * (W + 300) - 150; }
+function windFront(dt, blow) { S.wind = (S.wind + dt * (.06 + .1 * blow)) % 1; return S.wind * (W + 300) - 150; }
 function windStreaks(n) { for (let i = 0; i < n; i++) spawn({ x: rand(-40, W * .5), y: rand(H), vx: rand(500, 1000), vy: rand(-60, 60), s: rand(14, 34), shape: 'rect', col: 'rgba(255,255,255,.8)', life: rand(.35, .7), g: 0, vr: 0, rot: 0 }); }
-function windErase(L, dt, blow) { // a soft gust that sweeps across slowly: keep pouting to clear it all
-  const wx = windFront(dt, blow), n = Math.ceil(blow * 3);
-  for (let i = 0; i < n; i++) { const x = wx + rand(-110, 110), y = rand(-20, H + 20), r = rand(55, 105); tornErase(L, x, y, x - 50, y + rand(-30, 30), r, true); spawn({ x, y, vx: rand(400, 800), vy: rand(-100, 100), s: rand(6, 12), shape: 'rect', col: pick(L.pal), life: rand(.6, 1.1), g: 0 }); }
-  windStreaks(1); if (Math.random() < .2) sfx.whoosh();
+// a gentle gust: a few tears per second near a slowly moving front, so it takes several good blows to clear everything
+function windErase(L, dt, blow) {
+  const wx = windFront(dt, blow); let n = blow * 14 * dt; n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+  for (let i = 0; i < n; i++) { const x = wx + rand(-90, 90), y = rand(-20, H + 20), r = rand(48, 88); tornErase(L, x, y, x - 40, y + rand(-25, 25), r, true); spawn({ x, y, vx: rand(400, 800), vy: rand(-100, 100), s: rand(6, 12), shape: 'rect', col: pick(L.pal), life: rand(.6, 1.1), g: 0 }); }
+  if (Math.random() < dt * 20) windStreaks(1); if (Math.random() < .1) sfx.whoosh();
 }
 function windPop(L, dt, blow) {
-  const wx = windFront(dt, blow), band = 70 + blow * 80;
-  for (const b of L.bubs) if (!b.popped && Math.abs(b.nx * W - wx) < band && Math.random() < dt * 9) popBubble(L, b, true);
-  windStreaks(1); if (Math.random() < .2) sfx.whoosh();
+  const wx = windFront(dt, blow), band = 50 + blow * 50;
+  for (const b of L.bubs) if (!b.popped && Math.abs(b.nx * W - wx) < band && Math.random() < dt * 1.6) popBubble(L, b, true);
+  if (Math.random() < dt * 20) windStreaks(1); if (Math.random() < .1) sfx.whoosh();
 }
 function updateLayers(dt) {
   for (const L of S.layers) {
@@ -462,7 +465,7 @@ function updateLayers(dt) {
       const bl = blowLevel(); if (bl > .3) windErase(L, dt, bl);
       for (const p of S.pointers) { if (p.speed > 3 || (p.kind === 'touch' && S.touch.fresh)) tornErase(L, p.x, p.y, p.px, p.py, p.kind === 'palm' ? p.r * clamp(.6 + p.speed / 60, .6, 1.1) : p.r); }
       S.touch.fresh = false;
-      if (cover(L) > .45 && !L.finishing) { L.finishing = true; sfx.tear(); confetti(W / 2, H * .55, 40, 1.5); }
+      if (cover(L) > .6 && !L.finishing) { L.finishing = true; sfx.tear(); confetti(W / 2, H * .55, 40, 1.5); }
     } else {
       const bl = blowLevel(); if (bl > .3) windPop(L, dt, bl);
       for (const p of S.pointers) {
@@ -477,10 +480,10 @@ function updateLayers(dt) {
           }
         }
       }
-      if (bubProgress(L) > .55 && !L.finishing) { L.finishing = true; L.cascadeT = 0; L.bubs.forEach(b => b.delay = rand(.02, .45)); }
+      if (bubProgress(L) > .72 && !L.finishing) { L.finishing = true; L.cascadeT = 0; L.bubs.forEach(b => b.delay = rand(.02, .45)); }
     }
   }
-  const prog = S.layers.reduce((a, x) => a + (x.gone || x.finishing ? 1 : x.type === 'bubbles' ? bubProgress(x) / .55 : cover(x) / .45), 0) / S.layers.length;
+  const prog = S.layers.reduce((a, x) => a + (x.gone || x.finishing ? 1 : x.type === 'bubbles' ? bubProgress(x) / .72 : cover(x) / .6), 0) / S.layers.length;
   setBar(clamp(prog, 0, 1), 'unwrapping ' + Math.round(clamp(prog, 0, 1) * 100) + '%');
   if (!S.layers.some(x => !x.gone)) return reveal();
   const a = activeLayer(), key = a ? a.type + a.kind : ''; if (S.layerShown !== key) { S.layerShown = key; layerHint(); }
@@ -534,7 +537,7 @@ function addProp(def, sx, sy, quiet) {
   if (sx != null) { const l = screenToFace(sx, sy, f); p.x = l.x; p.y = l.y; }
   S.props.push(p); if (!quiet) { selectProp(p); sfx.boing(); setHint(null); } updateUsedMarks(); return p;
 }
-function selectProp(p) { S.sel = p; $('ctrl').classList.toggle('hidden', !p || !S.panelOpen); }
+function selectProp(p) { S.sel = p; $('ctrl').classList.toggle('hidden', !p || S.stage !== 'studio'); }
 function hitProp(x, y) {
   const f = faceFrame(); if (!f) return null;
   for (let i = S.props.length - 1; i >= 0; i--) {
@@ -553,7 +556,7 @@ function drawProps(ui) {
     const t = propXform(p, f), dw = t.w * info.kx, dh = t.w * d.vh / d.vw * info.ky;
     ctx.save(); ctx.globalAlpha = S.faceAlpha; ctx.translate(t.cx, t.cy); ctx.rotate(t.ang); ctx.scale(p.flip, 1);
     ctx.shadowColor = 'rgba(60,20,30,.32)'; ctx.shadowBlur = t.w * .06; ctx.shadowOffsetY = t.w * .025; ctx.drawImage(info.img, -dw / 2, -dh / 2, dw, dh); ctx.restore();
-    if (ui && p === S.sel && S.panelOpen) {
+    if (ui && p === S.sel && S.stage === 'studio') {
       const h = t.w * d.vh / d.vw; ctx.save(); ctx.translate(t.cx, t.cy); ctx.rotate(t.ang); ctx.globalAlpha = S.faceAlpha; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 2.5; ctx.setLineDash([7, 6]); ctx.lineDashOffset = -performance.now() / 60;
       ctx.beginPath(); ctx.roundRect(-t.w / 2 - 6, -h / 2 - 6, t.w + 12, h + 12, 12); ctx.stroke(); ctx.restore();
     }
@@ -595,7 +598,7 @@ cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); const x = e.clientX, y = e.clientY; ptrs.set(e.pointerId, { x, y });
   if (S.stage === 'bow' || S.stage === 'ribbons') return ribbonDown(x, y);
   if (S.stage === 'layers') { S.touch = { down: true, x, y, fresh: true }; return; }
-  if (S.stage === 'studio' && S.panelOpen) {
+  if (S.stage === 'studio' || S.stage === 'reveal') {
     if (ptrs.size === 2 && S.sel) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), w: S.sel.w, rot: S.sel.rot }; propDrag = null; return; }
     const p = hitProp(x, y); selectProp(p);
     if (p) { const f = faceFrame(), l = screenToFace(x, y, f); propDrag = { p, dx: p.x - l.x, dy: p.y - l.y }; S.props.push(S.props.splice(S.props.indexOf(p), 1)[0]); }
@@ -605,7 +608,7 @@ cv.addEventListener('pointermove', e => {
   const x = e.clientX, y = e.clientY; if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x, y });
   if (S.stage === 'bow' || S.stage === 'ribbons') return ribbonMove(x, y);
   if (S.stage === 'layers' && S.touch.down) { S.touch.x = x; S.touch.y = y; }
-  if (S.stage === 'studio') {
+  if (S.stage === 'studio' || S.stage === 'reveal') {
     if (pinch && ptrs.size >= 2 && S.sel) { const [a, b] = [...ptrs.values()]; S.sel.w = clamp(pinch.w * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, .08, 3); S.sel.rot = pinch.rot + (Math.atan2(b.y - a.y, b.x - a.x) - pinch.a) * 180 / Math.PI; }
     else if (propDrag) { const f = faceFrame(), l = screenToFace(x, y, f); propDrag.p.x = l.x + propDrag.dx; propDrag.p.y = l.y + propDrag.dy; }
   }
@@ -636,7 +639,7 @@ function ribbonUp() {
 const curEls = [];
 function closeCursors() { curEls.forEach(e => e.remove()); curEls.length = 0; document.querySelectorAll('.prop.hover').forEach(e => e.classList.remove('hover')); S.pinch.forEach(p => p && p.ghost && p.ghost.remove()); S.pinch = []; }
 function updateStudioHands() {
-  if (S.stage !== 'studio' || !S.panelOpen) { if (curEls.length) closeCursors(); return; }
+  if (S.stage !== 'studio') { if (curEls.length) closeCursors(); return; }
   document.querySelectorAll('.prop.hover').forEach(e => e.classList.remove('hover'));
   while (curEls.length > S.hands.length) curEls.pop().remove();
   S.hands.forEach((h, i) => {
