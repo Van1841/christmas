@@ -25,6 +25,7 @@
   select{font:inherit;padding:4px}
 .ths{display:grid;grid-template-columns:1fr 1fr;gap:4px}.ths .th{width:100%;aspect-ratio:5/4;object-fit:cover;border-radius:4px;cursor:pointer}
 .cam{margin:10px 0}.vwrap{position:relative;max-width:420px}#cam{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}#camv{width:100%;aspect-ratio:5/4;background:#2a1a1a;border-radius:10px;display:block;transition:filter .1s}#camv.fl{filter:brightness(4)}#cnt{position:absolute;inset:0;display:grid;place-items:center;font:90px Yellowtail,cursive;color:#fff;text-shadow:0 3px 14px #000a;pointer-events:none}#cnt::after{content:attr(data-t);position:absolute;bottom:10px;font:italic 15px serif}label.up{cursor:pointer;font-size:12px}
+.hidden{display:none!important}.ptray{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;max-width:560px}.pchip{border:2px solid transparent;background:#fff;padding:2px;border-radius:10px;cursor:pointer;width:54px;height:54px;display:grid;place-items:center}.pchip img{max-width:100%;max-height:100%}.pchip.on{border-color:#c8283a;background:#fde6e9}#psz{margin:4px 0 8px;font-size:13px}
 </style></head><body>
 <h1>everyone who tried it</h1>
 <div class="stats" id="stats"></div>
@@ -34,6 +35,7 @@
 <script type="module">
 import { buildStrip, FW, FH } from '/strip.js';
 import { applyFilter, FILTERS } from '/filters.js';
+import { PROPS, propInfo, loadProps } from '/props.js';
 const $ = id => document.getElementById(id), key0 = () => sessionStorage.getItem('gbkey') || '';
 // the password is sent in a header, never in the URL
 const api = (u, o = {}) => fetch(u, { ...o, headers: { ...(o.headers || {}), 'x-admin-key': key0() } });
@@ -87,6 +89,7 @@ function openVan(s) {
   $('vanbody').innerHTML = `<h2 style="font-family:Yellowtail;font-weight:400;font-size:34px;margin:0;color:#c8283a">match ${s.name.replace(/</g, '')}\u2019s poses</h2>
    <div>filter on your photos: <select id="vf">${FILTERS.map(f => `<option value="${f.id}" ${f.id === (s.filter || 'booth') ? 'selected' : ''}>${f.label}</option>`).join('')}</select></div>
    <div class="cam"><div class="vwrap"><video id="cam" playsinline muted></video><canvas id="camv" width="560" height="448"></canvas><div id="cnt"></div></div>
+     <div class="ptray hidden" id="ptray"></div><div id="psz" class="hidden">size <input type="range" id="psize" min="50" max="220" value="100"> <small>(last sticker you tapped)</small></div>
      <div><button class="pri" id="camOn">open my camera</button> <button id="camAll" disabled>shoot all poses (3-2-1)</button> <small>or click a pose below to take just that one</small></div></div>
    <div class="rows">${mine.map((m, i) => `<div><img src="${m}"><div class="pose">${(s.poses[i] || '').replace(/</g, '')}</div></div><div><div class="ph" data-i="${i}"><span>no photo yet</span></div><button data-snap="${i}" disabled>\ud83d\udcf8 click pose ${i + 1}</button> <label class="b up">upload instead<input type="file" accept="image/*" hidden data-i="${i}"></label></div>`).join('')}</div>
    <button class="pri" id="mk" disabled>make together strip</button> <button id="cl">close</button> <span id="msg"></span>`;
@@ -97,16 +100,48 @@ function openVan(s) {
   // webcam: same look as the booth (mirrored, 5:4, filter applied when the strip is made)
   let stream = null; const cam = $('cam'), cnt = $('cnt'), snapBtns = () => [...document.querySelectorAll('[data-snap]')];
   const stopCam = () => { cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); stream = null; };
-  const grab = () => { const c = document.createElement('canvas'); c.width = 800; c.height = 640; const g = c.getContext('2d'), vw = cam.videoWidth, vh = cam.videoHeight, k = Math.max(800 / vw, 640 / vh);
-    g.translate(800, 0); g.scale(-1, 1); g.drawImage(cam, (800 - vw * k) / 2, (640 - vh * k) / 2, vw * k, vh * k); return c.toDataURL('image/jpeg', .92); };
+  // ---- stickers that follow the face, same props as the booth ----
+  let faceLm = null, face = null, faceSeen = 0, lastLm = null; const props = []; let lastProp = null; const FACE = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+  const axes = f => ({ ux: Math.cos(f.ang), uy: Math.sin(f.ang), vx: -Math.sin(f.ang), vy: Math.cos(f.ang) });
+  const geom = (W, H) => { const vw = cam.videoWidth, vh = cam.videoHeight, k = Math.max(W / vw, H / vh); return { vw, vh, k, ox: (W - vw * k) / 2, oy: (H - vh * k) / 2 }; };
+  const track = () => { // face frame in 560x448 preview coordinates
+    if (!faceLm || !cam.videoWidth || cam.currentTime === track.ct) return; track.ct = cam.currentTime;
+    const { vw, vh, k, ox, oy } = geom(pv.width, pv.height), r = faceLm.detectForVideo(cam, performance.now()), lm = r.faceLandmarks && r.faceLandmarks[0];
+    if (!lm) return; const to = q => ({ x: pv.width - (ox + q.x * vw * k), y: oy + q.y * vh * k });
+    const a = to(lm[234]), b = to(lm[454]), c = to(lm[168]); let dx = b.x - a.x, dy = b.y - a.y; if (dx < 0) { dx = -dx; dy = -dy; }
+    const n = { x: c.x, y: c.y, s: Math.hypot(dx, dy), ang: Math.atan2(dy, dx) };
+    if (face) { const e = .6; n.x = face.x + (n.x - face.x) * e; n.y = face.y + (n.y - face.y) * e; n.s = face.s + (n.s - face.s) * e; let d = n.ang - face.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); n.ang = face.ang + d * e; }
+    face = n; faceSeen = performance.now();
+  };
+  const compose = (g, W, H) => { // mirrored camera + props, unfiltered
+    const { vw, vh, k, ox, oy } = geom(W, H); g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(cam, ox, oy, vw * k, vh * k); g.restore();
+    if (!face || performance.now() - faceSeen > 450 || !props.length) return false; const q = W / pv.width, f = { x: face.x * q, y: face.y * q, s: face.s * q, ang: face.ang }, { ux, uy, vx, vy } = axes(f);
+    for (const p of props) { const d = PROPS.find(z => z.id === p.id), info = propInfo[p.id]; if (!info) continue;
+      const cx = f.x + f.s * (p.x * ux + p.y * vx), cy = f.y + f.s * (p.x * uy + p.y * vy), w = f.s * p.w, dw = w * info.kx, dh = w * d.vh / d.vw * info.ky;
+      g.save(); g.translate(cx, cy); g.rotate(f.ang + p.rot * Math.PI / 180); g.shadowColor = 'rgba(60,20,30,.32)'; g.shadowBlur = w * .06; g.shadowOffsetY = w * .025; g.drawImage(info.img, -dw / 2, -dh / 2, dw, dh); g.restore(); }
+    return true;
+  };
+  const initStickers = async () => {
+    try {
+      await loadProps(); const tray = $('ptray'); tray.classList.remove('hidden'); $('psz').classList.remove('hidden');
+      tray.innerHTML = PROPS.map(p => `<button class="pchip" data-pid="${p.id}" title="${p.label}"><img src="${propInfo[p.id].thumb}"></button>`).join('');
+      tray.onclick = e => { const b = e.target.closest('.pchip'); if (!b) return; const d = PROPS.find(z => z.id === b.dataset.pid), i = props.findIndex(z => z.id === d.id);
+        if (i >= 0) { props.splice(i, 1); b.classList.remove('on'); } else { lastProp = { id: d.id, x: d.x, y: d.y, w: d.w, rot: d.rot, base: d.w }; props.push(lastProp); b.classList.add('on'); $('psize').value = 100; } };
+      $('psize').oninput = () => { if (lastProp) lastProp.w = lastProp.base * $('psize').value / 100; };
+      const { FilesetResolver, FaceLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+      const fs = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+      for (const delegate of ['GPU', 'CPU']) { try { faceLm = await FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: FACE, delegate }, runningMode: 'VIDEO', numFaces: 1 }); break; } catch (e) { console.warn(delegate, e); } }
+      if (!faceLm) $('msg').textContent = 'stickers could not load face tracking, photos will be without stickers';
+    } catch (e) { console.warn(e); $('msg').textContent = 'stickers unavailable (offline?)'; }
+  };
+  const grab = () => { const c = document.createElement('canvas'); c.width = 800; c.height = 640; track(); compose(c.getContext('2d'), 800, 640); return c.toDataURL('image/jpeg', .92); };
   const flash = () => { $('camv').classList.add('fl'); setTimeout(() => $('camv').classList.remove('fl'), 160); };
   // live preview WITH the chosen filter, so you see what the strip will look like
   const pv = $('camv'), pg = pv.getContext('2d'); let raf = 0;
-  const drawPreview = () => { if (!stream) return; raf = requestAnimationFrame(drawPreview); const vw = cam.videoWidth, vh = cam.videoHeight; if (!vw) return; const W = pv.width, H = pv.height, k = Math.max(W / vw, H / vh);
-    pg.save(); pg.translate(W, 0); pg.scale(-1, 1); pg.drawImage(cam, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k); pg.restore(); applyFilter(pg, W, H, $('vf').value, false); };
+  const drawPreview = () => { if (!stream) return; raf = requestAnimationFrame(drawPreview); if (!cam.videoWidth) return; track(); compose(pg, pv.width, pv.height); applyFilter(pg, pv.width, pv.height, $('vf').value, false); };
   const countdown = async txt => { for (let n = 3; n > 0; n--) { cnt.textContent = n; cnt.dataset.t = txt || ''; await new Promise(r => setTimeout(r, 900)); } cnt.textContent = ''; cnt.dataset.t = ''; flash(); };
   $('camOn').onclick = async () => {
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false }); cam.srcObject = stream; await cam.play(); drawPreview(); $('camOn').style.display = 'none'; $('camAll').disabled = false; snapBtns().forEach(b => b.disabled = false); }
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false }); cam.srcObject = stream; await cam.play(); drawPreview(); initStickers(); $('camOn').style.display = 'none'; $('camAll').disabled = false; snapBtns().forEach(b => b.disabled = false); }
     catch { $('msg').textContent = 'camera not allowed (needs https or localhost) \u2014 use "upload instead"'; }
   };
   let busy = false;

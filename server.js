@@ -1,4 +1,4 @@
-// Local server: static files from /public + the shared API (lib/api.js). On Vercel, api/[...all].js is used instead.
+// Local server: static files from /public + the shared API (lib/api.js). On Vercel, api/index.js is used instead.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');

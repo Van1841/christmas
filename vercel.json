@@ -2,7 +2,8 @@
   "framework": null,
   "outputDirectory": "public",
   "rewrites": [
-    { "source": "/img/:file", "destination": "/api/img?file=:file" },
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/img/:file", "destination": "/api" },
     { "source": "/s/:id", "destination": "/result.html" },
     { "source": "/admin", "destination": "/admin.html" }
   ]
