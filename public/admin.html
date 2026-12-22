@@ -25,7 +25,7 @@
   select{font:inherit;padding:4px}
 .ths{display:grid;grid-template-columns:1fr 1fr;gap:4px}.ths .th{width:100%;aspect-ratio:5/4;object-fit:cover;border-radius:4px;cursor:pointer}
 .cam{margin:10px 0}.vwrap{position:relative;max-width:420px}#cam{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}#camv{width:100%;aspect-ratio:5/4;background:#2a1a1a;border-radius:10px;display:block;transition:filter .1s}#camv.fl{filter:brightness(4)}#cnt{position:absolute;inset:0;display:grid;place-items:center;font:90px Yellowtail,cursive;color:#fff;text-shadow:0 3px 14px #000a;pointer-events:none}#cnt::after{content:attr(data-t);position:absolute;bottom:10px;font:italic 15px serif}label.up{cursor:pointer;font-size:12px}
-.hidden{display:none!important}.ptray{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;max-width:560px}.pchip{border:2px solid transparent;background:#fff;padding:2px;border-radius:10px;cursor:pointer;width:54px;height:54px;display:grid;place-items:center}.pchip img{max-width:100%;max-height:100%}.pchip.on{border-color:#c8283a;background:#fde6e9}#psz{margin:4px 0 8px;font-size:13px}
+.hidden{display:none!important}.ptray{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;max-width:560px}.pchip{border:2px solid transparent;background:#fff;padding:2px;border-radius:10px;cursor:pointer;width:54px;height:54px;display:grid;place-items:center}.pchip img{max-width:100%;max-height:100%}.pchip.on{border-color:#c8283a;background:#fde6e9}#pctrl{display:flex;gap:6px;margin:6px 0}#pctrl button{padding:6px 12px;font-size:16px;cursor:pointer}#phint{display:block;margin:2px 0 6px}.pghost{position:fixed;width:58px;transform:translate(-50%,-50%);pointer-events:none;z-index:99;filter:drop-shadow(0 4px 6px #0005)}#camv{touch-action:none;cursor:grab}
 </style></head><body>
 <h1>everyone who tried it</h1>
 <div class="stats" id="stats"></div>
@@ -89,7 +89,7 @@ function openVan(s) {
   $('vanbody').innerHTML = `<h2 style="font-family:Yellowtail;font-weight:400;font-size:34px;margin:0;color:#c8283a">match ${s.name.replace(/</g, '')}\u2019s poses</h2>
    <div>filter on your photos: <select id="vf">${FILTERS.map(f => `<option value="${f.id}" ${f.id === (s.filter || 'booth') ? 'selected' : ''}>${f.label}</option>`).join('')}</select></div>
    <div class="cam"><div class="vwrap"><video id="cam" playsinline muted></video><canvas id="camv" width="560" height="448"></canvas><div id="cnt"></div></div>
-     <div class="ptray hidden" id="ptray"></div><div id="psz" class="hidden">size <input type="range" id="psize" min="50" max="220" value="100"> <small>(last sticker you tapped)</small></div>
+     <div class="ptray hidden" id="ptray"></div><div id="pctrl" class="hidden"><button data-a="rl" title="tilt left">\u27f2</button><button data-a="rr" title="tilt right">\u27f3</button><button data-a="sm" title="smaller">\u2212</button><button data-a="bg" title="bigger">+</button><button data-a="fl" title="flip">\u21c4</button><button data-a="del" title="remove">\ud83d\uddd1</button></div><small id="phint" class="hidden">drag a sticker onto your face \u00b7 tap it to select \u00b7 drag to move \u00b7 scroll / pinch to resize</small>
      <div><button class="pri" id="camOn">open my camera</button> <button id="camAll" disabled>shoot all poses (3-2-1)</button> <small>or click a pose below to take just that one</small></div></div>
    <div class="rows">${mine.map((m, i) => `<div><img src="${m}"><div class="pose">${(s.poses[i] || '').replace(/</g, '')}</div></div><div><div class="ph" data-i="${i}"><span>no photo yet</span></div><button data-snap="${i}" disabled>\ud83d\udcf8 click pose ${i + 1}</button> <label class="b up">upload instead<input type="file" accept="image/*" hidden data-i="${i}"></label></div>`).join('')}</div>
    <button class="pri" id="mk" disabled>make together strip</button> <button id="cl">close</button> <span id="msg"></span>`;
@@ -100,10 +100,15 @@ function openVan(s) {
   // webcam: same look as the booth (mirrored, 5:4, filter applied when the strip is made)
   let stream = null; const cam = $('cam'), cnt = $('cnt'), snapBtns = () => [...document.querySelectorAll('[data-snap]')];
   const stopCam = () => { cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); stream = null; };
-  // ---- stickers that follow the face, same props as the booth ----
-  let faceLm = null, face = null, faceSeen = 0, lastLm = null; const props = []; let lastProp = null; const FACE = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+  const pv = $('camv'), pg = pv.getContext('2d'); let raf = 0;
+  // ---- stickers: same as the booth. drag them onto your face, they stick and follow your head ----
+  let faceLm = null, face = null, faceSeen = 0, sel = null, uid = 0; const props = []; const FACE = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const axes = f => ({ ux: Math.cos(f.ang), uy: Math.sin(f.ang), vx: -Math.sin(f.ang), vy: Math.cos(f.ang) });
   const geom = (W, H) => { const vw = cam.videoWidth, vh = cam.videoHeight, k = Math.max(W / vw, H / vh); return { vw, vh, k, ox: (W - vw * k) / 2, oy: (H - vh * k) / 2 }; };
+  const curFace = () => face && performance.now() - faceSeen < 450 ? face : null;
+  const xf = (p, f) => { const { ux, uy, vx, vy } = axes(f); return { cx: f.x + f.s * (p.x * ux + p.y * vx), cy: f.y + f.s * (p.x * uy + p.y * vy), w: f.s * p.w, ang: f.ang + p.rot * Math.PI / 180 }; };
+  const toFace = (px, py, f) => { const { ux, uy, vx, vy } = axes(f), dx = px - f.x, dy = py - f.y; return { x: (dx * ux + dy * uy) / f.s, y: (dx * vx + dy * vy) / f.s }; };
   const track = () => { // face frame in 560x448 preview coordinates
     if (!faceLm || !cam.videoWidth || cam.currentTime === track.ct) return; track.ct = cam.currentTime;
     const { vw, vh, k, ox, oy } = geom(pv.width, pv.height), r = faceLm.detectForVideo(cam, performance.now()), lm = r.faceLandmarks && r.faceLandmarks[0];
@@ -113,32 +118,56 @@ function openVan(s) {
     if (face) { const e = .6; n.x = face.x + (n.x - face.x) * e; n.y = face.y + (n.y - face.y) * e; n.s = face.s + (n.s - face.s) * e; let d = n.ang - face.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); n.ang = face.ang + d * e; }
     face = n; faceSeen = performance.now();
   };
-  const compose = (g, W, H) => { // mirrored camera + props, unfiltered
+  const compose = (g, W, H, ui) => { // mirrored camera + stickers (+ selection box in the preview only), unfiltered
     const { vw, vh, k, ox, oy } = geom(W, H); g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(cam, ox, oy, vw * k, vh * k); g.restore();
-    if (!face || performance.now() - faceSeen > 450 || !props.length) return false; const q = W / pv.width, f = { x: face.x * q, y: face.y * q, s: face.s * q, ang: face.ang }, { ux, uy, vx, vy } = axes(f);
+    const f0 = curFace(); if (!f0 || !props.length) return false; const q = W / pv.width, f = { x: f0.x * q, y: f0.y * q, s: f0.s * q, ang: f0.ang };
     for (const p of props) { const d = PROPS.find(z => z.id === p.id), info = propInfo[p.id]; if (!info) continue;
-      const cx = f.x + f.s * (p.x * ux + p.y * vx), cy = f.y + f.s * (p.x * uy + p.y * vy), w = f.s * p.w, dw = w * info.kx, dh = w * d.vh / d.vw * info.ky;
-      g.save(); g.translate(cx, cy); g.rotate(f.ang + p.rot * Math.PI / 180); g.shadowColor = 'rgba(60,20,30,.32)'; g.shadowBlur = w * .06; g.shadowOffsetY = w * .025; g.drawImage(info.img, -dw / 2, -dh / 2, dw, dh); g.restore(); }
+      const t = xf(p, f), dw = t.w * info.kx, dh = t.w * d.vh / d.vw * info.ky;
+      g.save(); g.translate(t.cx, t.cy); g.rotate(t.ang); g.scale(p.flip, 1); g.shadowColor = 'rgba(60,20,30,.32)'; g.shadowBlur = t.w * .06; g.shadowOffsetY = t.w * .025; g.drawImage(info.img, -dw / 2, -dh / 2, dw, dh); g.restore();
+      if (ui && p === sel) { const h = t.w * d.vh / d.vw; g.save(); g.translate(t.cx, t.cy); g.rotate(t.ang); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2; g.setLineDash([7, 6]); g.lineDashOffset = -performance.now() / 60; g.beginPath(); g.roundRect(-t.w / 2 - 6, -h / 2 - 6, t.w + 12, h + 12, 10); g.stroke(); g.restore(); } }
     return true;
   };
+  const hit = (x, y) => { const f = curFace(); if (!f) return null;
+    for (let i = props.length - 1; i >= 0; i--) { const p = props[i], d = PROPS.find(z => z.id === p.id), t = xf(p, f), h = t.w * d.vh / d.vw, c = Math.cos(-t.ang), sn = Math.sin(-t.ang), dx = x - t.cx, dy = y - t.cy, lx = dx * c - dy * sn, ly = dx * sn + dy * c;
+      if (Math.abs(lx) < Math.max(t.w / 2, 18) + 6 && Math.abs(ly) < Math.max(h / 2, 18) + 6) return p; } return null; };
+  const marks = () => document.querySelectorAll('.pchip').forEach(b => b.classList.toggle('on', props.some(p => p.id === b.dataset.pid)));
+  const select = p => { sel = p; $('pctrl').classList.toggle('hidden', !p); };
+  const addProp = (d, pt) => { const f = curFace(); if (!f) { $('msg').textContent = 'show your face to the camera first, then add stickers'; return; } if (props.length >= 14) return;
+    const p = { uid: ++uid, id: d.id, x: d.x, y: d.y, w: d.w, rot: d.rot, flip: 1 }; if (pt) { const l = toFace(pt.x, pt.y, f); p.x = l.x; p.y = l.y; } props.push(p); select(p); marks(); $('msg').textContent = ''; };
+  // move / resize on the preview, like the booth (mouse drag + wheel, touch drag + pinch)
+  const ptr = new Map(); let drag = null, pinch = null;
+  const pos = e => { const r = pv.getBoundingClientRect(); return { x: (e.clientX - r.left) * pv.width / r.width, y: (e.clientY - r.top) * pv.height / r.height }; };
+  pv.onpointerdown = e => { pv.setPointerCapture(e.pointerId); const q = pos(e); ptr.set(e.pointerId, q); const f = curFace(); if (!f) return;
+    if (ptr.size === 2 && sel) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), w: sel.w, rot: sel.rot }; drag = null; return; }
+    const p = hit(q.x, q.y); select(p); if (p) { const l = toFace(q.x, q.y, f); drag = { p, dx: p.x - l.x, dy: p.y - l.y }; props.push(props.splice(props.indexOf(p), 1)[0]); } };
+  pv.onpointermove = e => { if (!ptr.has(e.pointerId)) return; const q = pos(e); ptr.set(e.pointerId, q); const f = curFace(); if (!f) return;
+    if (pinch && ptr.size >= 2 && sel) { const [a, b] = [...ptr.values()]; sel.w = clamp(pinch.w * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, .08, 3); sel.rot = pinch.rot + (Math.atan2(b.y - a.y, b.x - a.x) - pinch.a) * 180 / Math.PI; }
+    else if (drag) { const l = toFace(q.x, q.y, f); drag.p.x = l.x + drag.dx; drag.p.y = l.y + drag.dy; } };
+  pv.onpointerup = pv.onpointercancel = e => { ptr.delete(e.pointerId); if (ptr.size < 2) pinch = null; if (!ptr.size) drag = null; };
+  pv.onwheel = e => { if (sel) { sel.w = clamp(sel.w * (e.deltaY < 0 ? 1.06 : .94), .08, 3); e.preventDefault(); } };
+  $('pctrl').onclick = e => { const a = e.target.closest('button')?.dataset.a; if (!a || !sel) return;
+    if (a === 'rl') sel.rot -= 10; else if (a === 'rr') sel.rot += 10; else if (a === 'sm') sel.w = clamp(sel.w * .88, .08, 3); else if (a === 'bg') sel.w = clamp(sel.w * 1.14, .08, 3); else if (a === 'fl') sel.flip *= -1;
+    else if (a === 'del') { props.splice(props.indexOf(sel), 1); select(null); marks(); } };
   const initStickers = async () => {
     try {
-      await loadProps(); const tray = $('ptray'); tray.classList.remove('hidden'); $('psz').classList.remove('hidden');
-      tray.innerHTML = PROPS.map(p => `<button class="pchip" data-pid="${p.id}" title="${p.label}"><img src="${propInfo[p.id].thumb}"></button>`).join('');
-      tray.onclick = e => { const b = e.target.closest('.pchip'); if (!b) return; const d = PROPS.find(z => z.id === b.dataset.pid), i = props.findIndex(z => z.id === d.id);
-        if (i >= 0) { props.splice(i, 1); b.classList.remove('on'); } else { lastProp = { id: d.id, x: d.x, y: d.y, w: d.w, rot: d.rot, base: d.w }; props.push(lastProp); b.classList.add('on'); $('psize').value = 100; } };
-      $('psize').oninput = () => { if (lastProp) lastProp.w = lastProp.base * $('psize').value / 100; };
+      await loadProps(); const tray = $('ptray'); tray.classList.remove('hidden'); $('phint').classList.remove('hidden');
+      tray.innerHTML = PROPS.map(p => `<button class="pchip" data-pid="${p.id}" title="${p.label}"><img src="${propInfo[p.id].thumb}" draggable="false"></button>`).join('');
+      tray.onpointerdown = e => { const b = e.target.closest('.pchip'); if (!b) return; e.preventDefault(); const d = PROPS.find(z => z.id === b.dataset.pid), sx = e.clientX, sy = e.clientY; let moved = false;
+        const ghost = new Image(); ghost.src = propInfo[d.id].thumb; ghost.className = 'pghost'; $('van').appendChild(ghost); const mv = ev => { ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px'; }; mv(e);
+        const move = ev => { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) moved = true; mv(ev); };
+        const up = ev => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); ghost.remove(); const r = pv.getBoundingClientRect(), inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom; addProp(d, moved && inside ? pos(ev) : null); };
+        addEventListener('pointermove', move); addEventListener('pointerup', up); };
       const { FilesetResolver, FaceLandmarker } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
       const fs = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
       for (const delegate of ['GPU', 'CPU']) { try { faceLm = await FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: FACE, delegate }, runningMode: 'VIDEO', numFaces: 1 }); break; } catch (e) { console.warn(delegate, e); } }
       if (!faceLm) $('msg').textContent = 'stickers could not load face tracking, photos will be without stickers';
     } catch (e) { console.warn(e); $('msg').textContent = 'stickers unavailable (offline?)'; }
   };
-  const grab = () => { const c = document.createElement('canvas'); c.width = 800; c.height = 640; track(); compose(c.getContext('2d'), 800, 640); return c.toDataURL('image/jpeg', .92); };
+  const grab = () => { const c = document.createElement('canvas'); c.width = 800; c.height = 640; track(); compose(c.getContext('2d'), 800, 640, false); return c.toDataURL('image/jpeg', .92); };
   const flash = () => { $('camv').classList.add('fl'); setTimeout(() => $('camv').classList.remove('fl'), 160); };
   // live preview WITH the chosen filter, so you see what the strip will look like
-  const pv = $('camv'), pg = pv.getContext('2d'); let raf = 0;
-  const drawPreview = () => { if (!stream) return; raf = requestAnimationFrame(drawPreview); if (!cam.videoWidth) return; track(); compose(pg, pv.width, pv.height); applyFilter(pg, pv.width, pv.height, $('vf').value, false); };
+  
+  const drawPreview = () => { if (!stream) return; raf = requestAnimationFrame(drawPreview); if (!cam.videoWidth) return; track(); compose(pg, pv.width, pv.height, true); applyFilter(pg, pv.width, pv.height, $('vf').value, false); };
   const countdown = async txt => { for (let n = 3; n > 0; n--) { cnt.textContent = n; cnt.dataset.t = txt || ''; await new Promise(r => setTimeout(r, 900)); } cnt.textContent = ''; cnt.dataset.t = ''; flash(); };
   $('camOn').onclick = async () => {
     try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 } }, audio: false }); cam.srcObject = stream; await cam.play(); drawPreview(); initStickers(); $('camOn').style.display = 'none'; $('camAll').disabled = false; snapBtns().forEach(b => b.disabled = false); }
